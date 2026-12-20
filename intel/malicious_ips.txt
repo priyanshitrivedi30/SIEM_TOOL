@@ -1,0 +1,4 @@
+# ip,label  — sample threat-intel feed (documentation ranges, RFC 5737)
+203.0.113.45,ssh-bruteforce-botnet
+198.51.100.23,web-exploit-scanner
+192.0.2.200,known-c2-server

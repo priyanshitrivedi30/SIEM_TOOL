@@ -1,0 +1,42 @@
+# Network / firewall detections
+- id: SL-NET-001
+  title: Port scan detected
+  severity: medium
+  type: threshold
+  description: One source hit many distinct destination ports and was denied.
+  match: {source: firewall, event_type: conn_denied}
+  group_by: [src_ip]
+  distinct: dst_port
+  count: 15
+  window: 60
+  suppress: 900
+  mitre:
+    - {tactic: Discovery, technique: T1046, name: Network Service Discovery}
+
+- id: SL-NET-002
+  title: Activity from threat-intel listed IP
+  severity: high
+  type: single
+  description: Traffic or log activity involving an IP on the threat-intel blocklist.
+  match: {ti_match: true}
+  group_by: [ti_ioc]
+  suppress: 3600
+  mitre: []
+  response:
+    - Review all events for the IOC in the hunt page (src_ip=<ip>)
+    - Confirm it is blocked at the perimeter
+
+- id: SL-NET-003
+  title: Outbound connection to common C2 port
+  severity: high
+  type: single
+  description: Internal host allowed out to a port commonly used by reverse shells / C2.
+  match:
+    source: firewall
+    event_type: conn_allowed
+    src_scope: internal
+    dst_port: [4444, 1337, 31337, 6667, 8081, 9001]
+  group_by: [src_ip, dst_ip]
+  suppress: 3600
+  mitre:
+    - {tactic: Command and Control, technique: T1571, name: Non-Standard Port}

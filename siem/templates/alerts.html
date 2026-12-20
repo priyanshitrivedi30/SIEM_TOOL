@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Alert Queue</h1>
+<p class="sub">{{ alerts|length }} alerts{% if severity %} · severity <b>{{ severity }}</b>{% endif %}{% if status %} · status <b>{{ status }}</b>{% endif %}</p>
+<form class="card" style="display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap" method="get">
+  <select name="severity"><option value="">All severities</option>{% for s in SEV_ORDER %}<option {{ 'selected' if s==severity }}>{{ s }}</option>{% endfor %}</select>
+  <select name="status"><option value="">All statuses</option>{% for s in STATUSES %}<option {{ 'selected' if s==status }}>{{ s }}</option>{% endfor %}</select>
+  <button>Filter</button>
+  <a href="{{ url_for('api_alerts') }}" class="muted" style="margin-left:auto">JSON export →</a>
+</form>
+<div class="card" style="padding:4px 6px;overflow-x:auto">
+<table>
+  <tr><th>Last seen (UTC)</th><th>Severity</th><th>Risk</th><th>Alert</th><th>Key entities</th><th>ATT&amp;CK</th><th>Events</th><th>Status</th></tr>
+  {% for a in alerts %}<tr>
+    <td class="mono muted" style="white-space:nowrap">{{ a.last_seen|ts }}</td>
+    <td><span class="sev {{ a.severity }}">{{ a.severity }}</span></td>
+    <td class="mono">{{ a.risk_score }}</td>
+    <td><a href="{{ url_for('alert_detail', alert_id=a.id) }}">{{ a.title }}</a><div class="muted mono" style="font-size:11px">{{ a.id }} · {{ a.rule_id }}</div></td>
+    <td>{% for k in ['src_ip','host','user'] %}{% for v in a.entities.get(k, [])[:2] %}<span class="tag">{{ v }}</span>{% endfor %}{% endfor %}</td>
+    <td>{% for m in a.mitre %}<span class="tag" title="{{ m.tactic }} — {{ m.name }}">{{ m.technique }}</span>{% endfor %}</td>
+    <td class="mono">{{ a.event_count }}</td>
+    <td><span class="status {{ a.status }}">{{ a.status }}</span></td>
+  </tr>{% else %}<tr><td colspan="8" class="muted">No alerts match.</td></tr>{% endfor %}
+</table>
+</div>
+{% endblock %}

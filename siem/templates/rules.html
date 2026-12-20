@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Detection Rules &amp; ATT&amp;CK Coverage</h1>
+<p class="sub">{{ rules|length }} rules covering {{ n_tech }} ATT&amp;CK techniques across {{ columns|length }} tactics. Highlighted cells fired on ingested data.</p>
+
+<div class="card" style="overflow-x:auto;margin-bottom:16px">
+  <div style="display:grid;grid-template-columns:repeat({{ columns|length }},minmax(118px,1fr));gap:7px;min-width:{{ columns|length * 122 }}px">
+    {% for tactic, techs in columns %}<div>
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);border-bottom:2px solid var(--accent);padding-bottom:6px;margin-bottom:8px;min-height:38px">{{ tactic }}</div>
+      {% for tid, cell in techs %}
+        <div title="{{ cell.rules|join(', ') }}" style="border:1px solid {{ 'var(--accent)' if cell.fired else 'var(--line)' }};background:{{ 'var(--accent-dim)' if cell.fired else 'var(--panel2)' }};border-radius:6px;padding:6px 8px;margin-bottom:6px;font-size:12px">
+          <a class="mono" target="_blank" href="https://attack.mitre.org/techniques/{{ tid|replace('.','/') }}/">{{ tid }}</a>
+          {% if cell.fired %}<span class="mono" style="float:right;color:var(--accent)">{{ cell.fired }}</span>{% endif %}
+          <div style="color:var(--text);line-height:1.3">{{ cell.name }}</div>
+        </div>{% endfor %}
+    </div>{% endfor %}
+  </div>
+</div>
+
+<div class="card" style="padding:4px 6px;overflow-x:auto">
+<table>
+  <tr><th>ID</th><th>Severity</th><th>Type</th><th>Rule</th><th>Logic</th><th>Techniques</th><th>Fired</th></tr>
+  {% for r in rules %}<tr>
+    <td class="mono" style="white-space:nowrap">{{ r.id }}</td><td><span class="sev {{ r.severity }}">{{ r.severity }}</span></td>
+    <td class="mono">{{ r.type }}</td>
+    <td>{{ r.title }}<div class="muted" style="font-size:12px">{{ r.description }}</div></td>
+    <td class="mono muted" style="font-size:11.5px">
+      {% if r.type=='threshold' %}≥{{ r.count }} {{ 'distinct '~r.distinct if r.distinct else 'events' }} / {{ r.window }}s by {{ r.group_by|join(',') }}
+      {% elif r.type=='sequence' %}{% for s in r.steps %}{{ s.match.event_type }}{% if s.count %}×{{ s.count }}{% endif %}{{ ' → ' if not loop.last }}{% endfor %} in {{ r.window }}s
+      {% else %}per event{% if r.group_by %}, dedup by {{ r.group_by|join(',') }}{% endif %}{% endif %}</td>
+    <td>{% for m in r.mitre %}<span class="tag">{{ m.technique }}</span>{% endfor %}</td>
+    <td class="mono">{{ fired.get(r.id, 0) }}</td>
+  </tr>{% endfor %}
+</table>
+</div>
+{% endblock %}

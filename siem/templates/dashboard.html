@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block head %}<script src="{{ url_for('static', filename='chart.umd.js') }}"></script>{% endblock %}
+{% block body %}
+<h1>Security Overview</h1>
+<p class="sub mono">{{ stats.range.start|ts("%Y-%m-%d %H:%M") if stats.range.start }} → {{ stats.range.end|ts("%Y-%m-%d %H:%M") if stats.range.end }} UTC · {{ stats.hosts }} hosts reporting</p>
+
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:16px">
+  <div class="card kpi"><div class="l">Events ingested</div><div class="v">{{ "{:,}".format(stats.events) }}</div></div>
+  <div class="card kpi"><div class="l">Alerts</div><div class="v">{{ stats.alerts }}</div></div>
+  <div class="card kpi"><div class="l">Open alerts</div><div class="v" style="color:var(--medium)">{{ stats.open_alerts }}</div></div>
+  <div class="card kpi"><div class="l">Critical</div><div class="v" style="color:var(--critical)">{{ stats.by_severity.get('critical',0) }}</div></div>
+  <div class="card kpi"><div class="l">Incidents</div><div class="v" style="color:var(--accent)">{{ incidents|length }}</div></div>
+</div>
+
+<div class="grid" style="grid-template-columns:2fr 1fr;margin-bottom:16px">
+  <div class="card"><h2>Event volume &amp; alerts <span class="muted" style="font-weight:400">· 10-min buckets</span></h2>
+    <div style="height:220px"><canvas id="tl"></canvas></div></div>
+  <div class="card"><h2>Alerts by severity</h2>
+    {% set mx = (stats.by_severity.values()|max) if stats.by_severity else 1 %}
+    {% for s in SEV_ORDER %}{% set n = stats.by_severity.get(s,0) %}
+      <div style="display:flex;align-items:center;gap:10px;margin:12px 0">
+        <span class="sev {{ s }}" style="width:76px;text-align:center">{{ s }}</span>
+        <div class="bar" style="flex:1"><span style="width:{{ (n/mx*100)|round }}%;background:var(--{{ s }})"></span></div>
+        <span class="mono" style="width:24px;text-align:right">{{ n }}</span>
+      </div>{% endfor %}
+    <h2 style="margin-top:20px">Log sources</h2>
+    {% for r in stats.by_source %}<span class="tag">{{ r.source }} · {{ r.n }}</span>{% endfor %}
+  </div>
+</div>
+
+<div class="grid" style="grid-template-columns:1fr 1fr 1fr;margin-bottom:16px">
+  <div class="card"><h2>ATT&amp;CK tactics observed</h2>
+    {% set tm = (tactic_hits|map(attribute=1)|max) if tactic_hits else 1 %}
+    {% for t, n in tactic_hits %}
+      <div style="display:flex;align-items:center;gap:10px;margin:8px 0;font-size:12.5px">
+        <span style="width:140px;flex-shrink:0">{{ t }}</span>
+        <div class="bar" style="flex:1"><span style="width:{{ (n/tm*100)|round }}%;background:var(--accent)"></span></div>
+        <span class="mono" style="width:20px;text-align:right">{{ n }}</span></div>
+    {% endfor %}
+  </div>
+  <div class="card"><h2>Top alerting source IPs</h2>
+    <table>{% for r in stats.top_alerting_ips %}<tr><td class="mono"><a href="{{ url_for('hunt', q='src_ip='~r.ip) }}">{{ r.ip }}</a></td><td class="mono" style="text-align:right">{{ r.n }}</td></tr>{% endfor %}</table>
+  </div>
+  <div class="card"><h2>Most targeted accounts <span class="muted" style="font-weight:400">· failed logins</span></h2>
+    <table>{% for r in stats.top_failed_users %}<tr><td class="mono"><a href="{{ url_for('hunt', q='user='~r.user~' event_type=auth_failure') }}">{{ r.user }}</a></td><td class="mono" style="text-align:right">{{ r.n }}</td></tr>{% endfor %}</table>
+  </div>
+</div>
+
+<div class="grid" style="grid-template-columns:1fr 1fr">
+  <div class="card"><h2>Correlated incidents</h2>
+    <table>{% for i in incidents %}<tr>
+      <td><span class="sev {{ i.severity }}">{{ i.severity }}</span></td>
+      <td><a href="{{ url_for('incidents') }}#{{ i.id }}">{{ i.title }}</a><div class="muted" style="font-size:12px">{{ i.alerts|length }} alerts · {{ i.tactics|length }} tactics</div></td>
+      <td class="mono">{{ i.risk_score }}</td></tr>{% endfor %}</table>
+  </div>
+  <div class="card"><h2>Latest alerts</h2>
+    <table>{% for a in alerts %}<tr>
+      <td class="mono muted" style="white-space:nowrap">{{ a.last_seen|ts("%H:%M:%S") }}</td>
+      <td><span class="sev {{ a.severity }}">{{ a.severity }}</span></td>
+      <td><a href="{{ url_for('alert_detail', alert_id=a.id) }}">{{ a.title }}</a></td></tr>{% endfor %}</table>
+  </div>
+</div>
+
+<script>
+const tl = {{ timeline|tojson }};
+if (window.Chart) {
+  Chart.defaults.color = '#7c8a99'; Chart.defaults.font.family = "'IBM Plex Mono', monospace"; Chart.defaults.font.size = 11;
+  new Chart(document.getElementById('tl'), {
+    data: { labels: tl.labels.map(l => l.slice(11,16)), datasets: [
+      { type:'bar', label:'Alerts', data: tl.alerts, backgroundColor:'#ff4d6d', yAxisID:'y1', barThickness:6, order:1 },
+      { type:'line', label:'Events', data: tl.events, borderColor:'#38c3a8', backgroundColor:'rgba(56,195,168,.12)', fill:true, tension:.3, pointRadius:0, borderWidth:2, order:2 }]},
+    options: { maintainAspectRatio:false, interaction:{mode:'index',intersect:false},
+      plugins:{legend:{labels:{boxWidth:10}}},
+      scales:{ x:{grid:{color:'#1a232e'}, ticks:{maxTicksLimit:12}}, y:{grid:{color:'#1a232e'}, title:{display:true,text:'events'}},
+               y1:{position:'right', grid:{display:false}, beginAtZero:true, ticks:{precision:0}, title:{display:true,text:'alerts'}} } }
+  });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Threat Hunt</h1>
+<p class="sub">Terms are ANDed. <span class="mono">field=value</span>, <span class="mono">field!=value</span>, wildcards <span class="mono">*</span>, and free text matches the raw log.
+Fields: <span class="mono">source host event_type outcome user src_ip dst_ip dst_port</span></p>
+<form method="get" class="card" style="display:flex;gap:10px;margin-bottom:12px">
+  <input name="q" value="{{ q }}" class="mono" style="flex:1" placeholder="e.g. event_type=auth_failure src_ip=10.0.5.* powershell" autofocus>
+  <button>Search</button>
+</form>
+<div class="chips" style="margin-bottom:16px;font-size:12.5px"><span class="muted">Try:</span>
+  <a class="mono" href="?q=event_type=auth_success src_ip=203.0.113.45">successful logins from attacker</a> ·
+  <a class="mono" href="?q=event_type=process_start host=DC01 user=jdoe">jdoe processes on DC01</a> ·
+  <a class="mono" href="?q=source=apache src_ip=198.51.100.23">web attacker requests</a> ·
+  <a class="mono" href="?q=dst_port=4444">port 4444</a>
+</div>
+{% if error %}<div class="card" style="border-color:var(--critical);color:var(--critical);margin-bottom:12px">{{ error }}</div>{% endif %}
+<div class="card" style="padding:4px 6px;overflow-x:auto">
+  <div class="muted" style="padding:8px 10px;font-size:12px">{{ "{:,}".format(total) }} matching events{% if total > events|length %} · showing newest {{ events|length }}{% endif %}</div>
+  <table>
+    <tr><th>Time (UTC)</th><th>Source</th><th>Host</th><th>Type</th><th>User</th><th>Src IP</th><th>Message</th></tr>
+    {% for e in events %}<tr>
+      <td class="mono muted" style="white-space:nowrap">{{ e.timestamp|ts }}</td>
+      <td class="mono">{{ e.source }}</td><td class="mono">{{ e.host or '-' }}</td>
+      <td class="mono">{{ e.event_type }}</td><td class="mono">{{ e.user or '-' }}</td>
+      <td class="mono">{{ e.src_ip or '-' }}{% if e.ti_match %} <span class="sev critical" title="{{ e.ti_label }}">TI</span>{% endif %}</td>
+      <td><details><summary style="cursor:pointer">{{ (e.message or '')[:110] }}</summary><pre style="margin-top:6px">{{ e.raw }}</pre></details></td>
+    </tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

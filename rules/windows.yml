@@ -1,0 +1,97 @@
+# Windows Security log detections
+- id: SL-WIN-001
+  title: Encoded PowerShell command
+  severity: high
+  type: single
+  description: PowerShell launched with a base64 encoded command — common for obfuscated payloads.
+  match:
+    event_type: process_start
+    process|endswith: [powershell.exe, pwsh.exe]
+    command_line|re: '(?i)\s-(e|en|enc|enco|encod|encode|encodedcommand)\s+[A-Za-z0-9+/=]{20,}'
+  group_by: [host, user]
+  suppress: 600
+  mitre:
+    - {tactic: Execution, technique: T1059.001, name: "Command and Scripting Interpreter: PowerShell"}
+    - {tactic: Defense Evasion, technique: T1027, name: Obfuscated Files or Information}
+  response:
+    - Decode the base64 payload (UTF-16LE) and assess intent
+    - Pull the parent process tree and network connections for the host
+
+- id: SL-WIN-002
+  title: PowerShell download cradle
+  severity: high
+  type: single
+  description: PowerShell used to fetch remote content.
+  match:
+    event_type: process_start
+    command_line|contains: [downloadstring, downloadfile, invoke-webrequest, "iwr ", net.webclient, start-bitstransfer]
+  group_by: [host]
+  suppress: 600
+  mitre:
+    - {tactic: Command and Control, technique: T1105, name: Ingress Tool Transfer}
+
+- id: SL-WIN-003
+  title: Windows user account created
+  severity: medium
+  type: single
+  description: Event 4720 — a user account was created.
+  match: {source: windows, event_type: user_created}
+  mitre:
+    - {tactic: Persistence, technique: T1136.001, name: "Create Account: Local Account"}
+
+- id: SL-WIN-004
+  title: Account added to privileged group
+  severity: critical
+  type: single
+  description: An account was added to Administrators / Domain Admins / Enterprise Admins.
+  match:
+    source: windows
+    event_type: group_member_added
+    group: [Administrators, Domain Admins, Enterprise Admins, Schema Admins]
+  mitre:
+    - {tactic: Persistence, technique: T1098, name: Account Manipulation}
+    - {tactic: Privilege Escalation, technique: T1078.002, name: "Valid Accounts: Domain Accounts"}
+  response:
+    - Remove the membership if not approved by change management
+    - Reset credentials of the actor account and review its recent logons
+
+- id: SL-WIN-005
+  title: Security event log cleared
+  severity: critical
+  type: single
+  description: Event 1102 — the Security audit log was cleared, a strong anti-forensics indicator.
+  match: {event_type: log_cleared}
+  mitre:
+    - {tactic: Defense Evasion, technique: T1070.001, name: "Indicator Removal: Clear Windows Event Logs"}
+  response:
+    - Treat host as compromised; preserve memory and disk images
+    - Recover logs from the SIEM / forwarder copy for the cleared period
+
+- id: SL-WIN-006
+  title: Credential dumping tool or LSASS access
+  severity: critical
+  type: single
+  description: Command line indicative of credential dumping (mimikatz, LSASS minidump).
+  match:
+    event_type: process_start
+    any_of:
+      - {command_line|contains: [mimikatz, "sekurlsa::", "lsadump::"]}
+      - {command_line|re: '(?i)comsvcs(\.dll)?.*minidump'}
+      - {command_line|re: '(?i)procdump.*lsass'}
+  mitre:
+    - {tactic: Credential Access, technique: T1003.001, name: "OS Credential Dumping: LSASS Memory"}
+
+- id: SL-WIN-007
+  title: Host discovery command burst
+  severity: medium
+  type: threshold
+  description: Several reconnaissance commands executed on one host in a short window.
+  match:
+    event_type: process_start
+    command_line|re: '(?i)\b(whoami|net\s+(user|group|localgroup)|nltest|ipconfig|systeminfo|quser|arp\s+-a)\b'
+  group_by: [host]
+  count: 4
+  window: 300
+  mitre:
+    - {tactic: Discovery, technique: T1087, name: Account Discovery}
+    - {tactic: Discovery, technique: T1082, name: System Information Discovery}

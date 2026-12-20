@@ -1,0 +1,83 @@
+# Web server (Apache/Nginx access log) detections
+- id: SL-WEB-001
+  title: SQL injection attempt
+  severity: high
+  type: single
+  description: Request contains SQL injection patterns.
+  match:
+    source: apache
+    url_decoded|re: "(?i)(union(\\s|\\+)+(all(\\s|\\+)+)?select|'\\s*or\\s*'?\\d+'?\\s*=\\s*'?\\d+|sleep\\(\\d+\\)|benchmark\\(|information_schema|;\\s*drop\\s+table)"
+  group_by: [src_ip]
+  suppress: 900
+  mitre:
+    - {tactic: Initial Access, technique: T1190, name: Exploit Public-Facing Application}
+  response:
+    - Check response codes/sizes for signs of successful extraction
+    - Add WAF rule / block source; review the vulnerable parameter with the app team
+
+- id: SL-WEB-002
+  title: Path traversal / local file inclusion
+  severity: high
+  type: single
+  description: Request attempts directory traversal or sensitive file access.
+  match:
+    source: apache
+    url_decoded|contains: ["../", "..\\", /etc/passwd, /etc/shadow, win.ini, /proc/self/environ]
+  group_by: [src_ip]
+  suppress: 900
+  mitre:
+    - {tactic: Initial Access, technique: T1190, name: Exploit Public-Facing Application}
+
+- id: SL-WEB-003
+  title: Known scanner user agent
+  severity: low
+  type: single
+  description: Request from a known vulnerability scanner / attack tool.
+  match: {source: apache, ua_suspicious: true}
+  group_by: [src_ip]
+  suppress: 3600
+  mitre:
+    - {tactic: Reconnaissance, technique: T1595.002, name: "Active Scanning: Vulnerability Scanning"}
+
+- id: SL-WEB-004
+  title: Web content enumeration
+  severity: medium
+  type: threshold
+  description: Burst of 404 responses from one client — directory / file brute forcing.
+  match: {source: apache, status: 404}
+  group_by: [src_ip]
+  count: 25
+  window: 60
+  suppress: 900
+  mitre:
+    - {tactic: Reconnaissance, technique: T1595.003, name: "Active Scanning: Wordlist Scanning"}
+
+- id: SL-WEB-005
+  title: Possible web shell command execution
+  severity: critical
+  type: single
+  description: Request to a script with a command-execution parameter that the server answered successfully.
+  match:
+    source: apache
+    url|re: '(?i)\.(php|jsp|aspx?)\?(cmd|exec|command|c)='
+    status|lt: 400
+  group_by: [src_ip]
+  suppress: 1800
+  mitre:
+    - {tactic: Persistence, technique: T1505.003, name: "Server Software Component: Web Shell"}
+  response:
+    - Take the web root offline or block the path, preserve the file for analysis
+    - Review file creation times and the request that uploaded it
+
+- id: SL-WEB-006
+  title: Cross-site scripting attempt
+  severity: medium
+  type: single
+  description: Request contains script injection payloads.
+  match:
+    source: apache
+    url_decoded|re: '(?i)(<script|onerror\s*=|onload\s*=|javascript:)'
+  group_by: [src_ip]
+  suppress: 900
+  mitre:
+    - {tactic: Execution, technique: T1059.007, name: "Command and Scripting Interpreter: JavaScript"}

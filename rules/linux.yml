@@ -1,0 +1,49 @@
+# Linux host detections
+- id: SL-LNX-001
+  title: Sudo to interactive root shell
+  severity: medium
+  type: single
+  description: A user used sudo to spawn a root shell.
+  match:
+    source: sudo
+    target_user: root
+    command_line|re: '(^|/)(bash|sh|zsh|dash)(\s|$)|^/bin/su(\s|$)'
+  group_by: [host, user]
+  suppress: 1800
+  mitre:
+    - {tactic: Privilege Escalation, technique: T1548.003, name: "Abuse Elevation Control: Sudo"}
+
+- id: SL-LNX-002
+  title: Local Linux account created
+  severity: medium
+  type: single
+  description: A new local user account was created.
+  match: {source: linux, event_type: user_created}
+  mitre:
+    - {tactic: Persistence, technique: T1136.001, name: "Create Account: Local Account"}
+  response:
+    - Verify the account creation against a change ticket
+    - If unauthorized, lock the account and review authorized_keys / cron
+
+- id: SL-LNX-003
+  title: Download and execute via sudo
+  severity: high
+  type: single
+  description: A privileged command downloads a remote payload and executes it.
+  match:
+    source: sudo
+    command_line|contains: [curl, wget]
+    any_of:
+      - {command_line|contains: ["| sh", "|sh", "| bash", "|bash", "chmod +x"]}
+  mitre:
+    - {tactic: Command and Control, technique: T1105, name: Ingress Tool Transfer}
+    - {tactic: Execution, technique: T1059.004, name: "Command and Scripting Interpreter: Unix Shell"}
+
+- id: SL-LNX-004
+  title: User added to privileged Linux group
+  severity: high
+  type: single
+  description: An account was added to sudo, wheel, root or adm.
+  match: {source: linux, event_type: group_member_added, group: [sudo, wheel, root, adm]}
+  mitre:
+    - {tactic: Persistence, technique: T1098, name: Account Manipulation}

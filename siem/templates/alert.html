@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block body %}
+<p class="sub" style="margin-bottom:6px"><a href="{{ url_for('alerts') }}">← Alert queue</a></p>
+<h1><span class="sev {{ a.severity }}" style="vertical-align:3px">{{ a.severity }}</span> {{ a.title }}</h1>
+<p class="sub mono">{{ a.id }} · rule {{ a.rule_id }} · risk {{ a.risk_score }} · {{ a.first_seen|ts }} → {{ a.last_seen|ts }} UTC</p>
+
+<div class="grid" style="grid-template-columns:2fr 1fr;margin-bottom:16px">
+  <div class="card">
+    <h2>Summary</h2>
+    <p style="margin-top:0">{{ a.description }}</p>
+    <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
+      <div><div class="muted" style="font-size:12px">Grouped by</div>
+        {% for k,v in a.group.items() %}<span class="tag">{{ k }}={{ v }}</span>{% else %}<span class="muted">—</span>{% endfor %}</div>
+      <div><div class="muted" style="font-size:12px">MITRE ATT&amp;CK</div>
+        {% for m in a.mitre %}<div><a class="mono" target="_blank" href="https://attack.mitre.org/techniques/{{ m.technique|replace('.','/') }}/">{{ m.technique }}</a> {{ m.name }} <span class="muted">· {{ m.tactic }}</span></div>{% else %}<span class="muted">IOC match (no technique)</span>{% endfor %}</div>
+    </div>
+    <h2 style="margin-top:18px">Entities</h2>
+    {% for k, vals in a.entities.items() %}<div style="margin-bottom:4px"><span class="muted mono" style="display:inline-block;width:100px">{{ k }}</span>{% for v in vals %}<a class="tag" href="{{ url_for('hunt', q=(k if k in ['src_ip','dst_ip','host','user'] else 'user')~'='~v) }}">{{ v }}</a>{% endfor %}</div>{% endfor %}
+  </div>
+  <div class="card">
+    <h2>Triage</h2>
+    <form method="post" style="display:flex;flex-direction:column;gap:10px">
+      <label class="muted" style="font-size:12px">Status
+        <select name="status" style="width:100%;margin-top:4px">{% for s in STATUSES %}<option {{ 'selected' if s==a.status }}>{{ s }}</option>{% endfor %}</select></label>
+      <label class="muted" style="font-size:12px">Analyst note
+        <textarea name="note" rows="3" style="width:100%;margin-top:4px" placeholder="Findings, actions taken…"></textarea></label>
+      <button>Update alert</button>
+    </form>
+    {% if a.notes %}<h2 style="margin-top:16px">Case notes</h2><pre>{{ a.notes }}</pre>{% endif %}
+    {% if rule and rule.response %}<h2 style="margin-top:16px">Response playbook</h2>
+      <ol style="margin:0;padding-left:18px">{% for s in rule.response %}<li style="margin-bottom:4px">{{ s }}</li>{% endfor %}</ol>{% endif %}
+    {% if rule and rule.false_positives %}<h2 style="margin-top:16px">Known false positives</h2>
+      <ul style="margin:0;padding-left:18px" class="muted">{% for s in rule.false_positives %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+</div>
+
+<div class="card" style="overflow-x:auto">
+  <h2>Contributing events ({{ events|length }})</h2>
+  <table>
+    <tr><th>Time (UTC)</th><th>Source</th><th>Host</th><th>Type</th><th>User</th><th>Src IP</th><th>Raw log</th></tr>
+    {% for e in events %}<tr>
+      <td class="mono muted" style="white-space:nowrap">{{ e.timestamp|ts }}</td>
+      <td class="mono">{{ e.source }}</td><td class="mono">{{ e.host or '-' }}</td>
+      <td class="mono">{{ e.event_type }}</td><td class="mono">{{ e.user or '-' }}</td><td class="mono">{{ e.src_ip or '-' }}</td>
+      <td><pre style="padding:4px 8px">{{ e.raw }}</pre></td>
+    </tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

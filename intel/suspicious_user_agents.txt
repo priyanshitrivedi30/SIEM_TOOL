@@ -1,0 +1,11 @@
+# substrings of user agents used by attack / scanning tools
+sqlmap
+nikto
+nmap scripting engine
+masscan
+gobuster
+dirbuster
+wpscan
+zgrab
+nuclei
+hydra

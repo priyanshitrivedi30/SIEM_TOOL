@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Incidents</h1>
+<p class="sub">Alerts are linked into attack chains when they share a source IP, host or account within two hours. Tactics are shown in kill-chain order.</p>
+{% for i in incidents %}
+<div class="card" id="{{ i.id }}" style="margin-bottom:16px">
+  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div>
+      <h2 style="margin-bottom:2px"><span class="sev {{ i.severity }}" style="vertical-align:1px">{{ i.severity }}</span> {{ i.title }}</h2>
+      <div class="mono muted" style="font-size:12px">{{ i.id }} · {{ i.first_seen|ts }} → {{ i.last_seen|ts }} UTC · {{ i.alerts|length }} alerts · {{ 'open' if i.open else 'closed' }}</div>
+    </div>
+    <div style="text-align:right"><div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:.6px">Risk</div><div class="mono" style="font-size:24px;color:var(--{{ i.severity }})">{{ i.risk_score }}</div></div>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:0;margin:14px 0">
+    {% for t in i.tactics %}<div class="mono" style="font-size:11.5px;padding:5px 14px 5px 18px;background:var(--accent-dim);color:var(--accent);clip-path:polygon(0 0,calc(100% - 9px) 0,100% 50%,calc(100% - 9px) 100%,0 100%,9px 50%);margin-right:-4px">{{ t }}</div>{% endfor %}
+  </div>
+
+  <div class="grid" style="grid-template-columns:2fr 1fr">
+    <table>
+      <tr><th>Time</th><th>Severity</th><th>Alert</th><th>Techniques</th></tr>
+      {% for a in i.alerts %}<tr>
+        <td class="mono muted" style="white-space:nowrap">{{ a.first_seen|ts("%H:%M:%S") }}</td>
+        <td><span class="sev {{ a.severity }}">{{ a.severity }}</span></td>
+        <td><a href="{{ url_for('alert_detail', alert_id=a.id) }}">{{ a.title }}</a></td>
+        <td>{% for m in a.mitre %}<span class="tag">{{ m.technique }}</span>{% endfor %}</td>
+      </tr>{% endfor %}
+    </table>
+    <div>
+      {% for k in ['src_ip','host','user','target_user','dst_ip'] %}{% if i.entities.get(k) %}
+        <div class="muted" style="font-size:12px;margin-top:6px">{{ k }}</div>
+        {% for v in i.entities[k][:8] %}<span class="tag">{{ v }}</span>{% endfor %}
+      {% endif %}{% endfor %}
+    </div>
+  </div>
+</div>
+{% else %}<div class="card muted">No incidents yet — ingest some logs.</div>{% endfor %}
+{% endblock %}

@@ -1,0 +1,91 @@
+# Authentication detections (SSH + Windows)
+- id: SL-AUTH-001
+  title: SSH brute force
+  severity: high
+  type: threshold
+  description: Many failed SSH logins from a single source in a short window.
+  match: {source: ssh, event_type: auth_failure}
+  group_by: [src_ip]
+  count: 8
+  window: 120
+  suppress: 900
+  mitre:
+    - {tactic: Credential Access, technique: T1110.001, name: "Brute Force: Password Guessing"}
+  response:
+    - Block the source IP at the perimeter firewall
+    - Check for any successful login from the same IP (rule SL-AUTH-002)
+    - Confirm the host enforces key-based auth and fail2ban
+  false_positives:
+    - Misconfigured automation using an expired password
+
+- id: SL-AUTH-002
+  title: Brute force followed by successful login
+  severity: critical
+  type: sequence
+  description: A source with repeated failed logins then authenticates successfully — likely compromised credentials.
+  group_by: [src_ip]
+  window: 900
+  steps:
+    - match: {event_type: auth_failure}
+      count: 5
+    - match: {event_type: auth_success}
+  mitre:
+    - {tactic: Credential Access, technique: T1110, name: Brute Force}
+    - {tactic: Initial Access, technique: T1078, name: Valid Accounts}
+  response:
+    - Disable / reset the compromised account immediately
+    - Isolate the target host and review session activity after the login
+    - Hunt for follow-on activity (sudo, new users, persistence) from the account
+  false_positives:
+    - A user who forgot their password and finally typed it correctly (check count & source)
+
+- id: SL-AUTH-003
+  title: Password spraying
+  severity: high
+  type: threshold
+  description: One source fails authentication against many distinct accounts.
+  match: {event_type: auth_failure}
+  group_by: [src_ip]
+  distinct: user
+  count: 10
+  window: 600
+  suppress: 1800
+  mitre:
+    - {tactic: Credential Access, technique: T1110.003, name: "Brute Force: Password Spraying"}
+  response:
+    - Identify all targeted accounts and check for any successful logins
+    - Block or contain the source; if internal, investigate the source host
+
+- id: SL-AUTH-004
+  title: Account lockout surge
+  severity: medium
+  type: threshold
+  description: Multiple accounts locked out on the same host in a short window.
+  match: {event_type: account_locked}
+  group_by: [host]
+  count: 3
+  window: 900
+  mitre:
+    - {tactic: Credential Access, technique: T1110, name: Brute Force}
+
+- id: SL-AUTH-005
+  title: Successful login from threat-intel IP
+  severity: critical
+  type: single
+  description: Authentication succeeded from an IP listed in the threat-intel feed.
+  match: {event_type: auth_success, ti_match: true}
+  group_by: [src_ip, user]
+  suppress: 3600
+  mitre:
+    - {tactic: Initial Access, technique: T1078, name: Valid Accounts}
+
+- id: SL-AUTH-006
+  title: Root SSH login from external IP
+  severity: high
+  type: single
+  description: Direct root login over SSH from the internet.
+  match: {source: ssh, event_type: auth_success, user: root, src_scope: external}
+  group_by: [src_ip]
+  suppress: 3600
+  mitre:
+    - {tactic: Initial Access, technique: T1078.003, name: "Valid Accounts: Local Accounts"}

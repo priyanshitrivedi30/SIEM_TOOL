@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}SentinelLite SIEM{% endblock %}</title>
+<style>
+@font-face{font-family:'IBM Plex Sans';font-weight:400;font-display:swap;src:url({{ url_for('static', filename='fonts/ibm-plex-sans-latin-400-normal.woff2') }}) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-weight:500;font-display:swap;src:url({{ url_for('static', filename='fonts/ibm-plex-sans-latin-500-normal.woff2') }}) format('woff2')}
+@font-face{font-family:'IBM Plex Sans';font-weight:600;font-display:swap;src:url({{ url_for('static', filename='fonts/ibm-plex-sans-latin-600-normal.woff2') }}) format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-weight:400;font-display:swap;src:url({{ url_for('static', filename='fonts/ibm-plex-mono-latin-400-normal.woff2') }}) format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-weight:500;font-display:swap;src:url({{ url_for('static', filename='fonts/ibm-plex-mono-latin-500-normal.woff2') }}) format('woff2')}
+:root{
+  --bg:#0a0e13; --panel:#11171f; --panel2:#151c26; --line:#212c39; --text:#d5dde6; --muted:#7c8a99;
+  --accent:#38c3a8; --accent-dim:rgba(56,195,168,.12);
+  --critical:#ff4d6d; --high:#ff8b3d; --medium:#efc24a; --low:#4ea8de;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace; --sans:'IBM Plex Sans',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(to right,var(--panel) 220px,var(--line) 220px,var(--line) 221px,var(--bg) 221px);color:var(--text);font:14px/1.5 var(--sans);display:flex;min-height:100vh}
+a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+nav{width:220px;flex-shrink:0;background:var(--panel);border-right:1px solid var(--line);padding:20px 14px;position:sticky;top:0;height:100vh}
+.brand{font-family:var(--mono);font-weight:500;font-size:15px;letter-spacing:.5px;margin:0 8px 26px;display:flex;align-items:center;gap:9px}
+.brand .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+nav a.item{display:flex;justify-content:space-between;align-items:center;color:var(--muted);padding:8px 10px;border-radius:6px;margin-bottom:2px;font-weight:500}
+nav a.item:hover{background:var(--panel2);color:var(--text);text-decoration:none}
+nav a.item.active{background:var(--accent-dim);color:var(--accent)}
+.badge-n{font-family:var(--mono);font-size:11px;background:var(--critical);color:#fff;border-radius:10px;padding:0 7px}
+nav .foot{position:absolute;bottom:18px;left:24px;font-size:11px;color:var(--muted);font-family:var(--mono)}
+main{flex:1;padding:26px 32px 60px;min-width:0}
+h1{font-size:20px;font-weight:600;margin:0 0 4px} h2{font-size:14px;font-weight:600;margin:0 0 12px;color:var(--text)}
+.sub{color:var(--muted);margin:0 0 22px;font-size:13px}
+.grid{display:grid;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
+.kpi .v{font-family:var(--mono);font-size:28px;font-weight:500;line-height:1.2}
+.kpi .l{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--muted);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.6px;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:hover td{background:var(--panel2)}
+.mono{font-family:var(--mono);font-size:12.5px}
+.muted{color:var(--muted)}
+.sev{display:inline-block;font-family:var(--mono);font-size:11px;font-weight:500;padding:1px 8px;border-radius:4px;text-transform:uppercase;letter-spacing:.4px;border:1px solid}
+.sev.critical{color:var(--critical);border-color:var(--critical);background:rgba(255,77,109,.1)}
+.sev.high{color:var(--high);border-color:var(--high);background:rgba(255,139,61,.1)}
+.sev.medium{color:var(--medium);border-color:var(--medium);background:rgba(239,194,74,.1)}
+.sev.low{color:var(--low);border-color:var(--low);background:rgba(78,168,222,.1)}
+.status{font-family:var(--mono);font-size:11px;padding:1px 7px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
+.status.new{color:var(--text)} .status.investigating{color:var(--medium)} .status.resolved{color:var(--accent)}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;padding:1px 7px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);margin:0 4px 4px 0;color:var(--text)}
+.bar{height:8px;border-radius:4px;background:var(--panel2);overflow:hidden} .bar>span{display:block;height:100%;border-radius:4px}
+input,select,textarea,button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+button{background:var(--accent);color:#06211c;border-color:var(--accent);font-weight:600;cursor:pointer}
+input:focus,select:focus,textarea:focus{outline:1px solid var(--accent)}
+pre{font-family:var(--mono);font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;margin:0}
+.chips a{margin-right:6px}
+@media (max-width:900px){body{flex-direction:column;background:var(--bg)} nav{width:auto;height:auto;position:static} nav .foot{display:none} main{padding:16px}}
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>
+<nav>
+  <div class="brand"><span class="dot"></span>SentinelLite</div>
+  {% set ep = request.endpoint %}
+  <a class="item {{ 'active' if ep=='dashboard' }}" href="{{ url_for('dashboard') }}">Overview</a>
+  <a class="item {{ 'active' if ep in ('alerts','alert_detail') }}" href="{{ url_for('alerts') }}">Alerts {% if open_count %}<span class="badge-n">{{ open_count }}</span>{% endif %}</a>
+  <a class="item {{ 'active' if ep=='incidents' }}" href="{{ url_for('incidents') }}">Incidents</a>
+  <a class="item {{ 'active' if ep=='hunt' }}" href="{{ url_for('hunt') }}">Threat Hunt</a>
+  <a class="item {{ 'active' if ep=='rules_page' }}" href="{{ url_for('rules_page') }}">Rules &amp; ATT&amp;CK</a>
+  <div class="foot">v1.0 · SOC lab SIEM</div>
+</nav>
+<main>{% block body %}{% endblock %}</main>
+</body>
+</html>
