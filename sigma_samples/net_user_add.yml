@@ -1,0 +1,21 @@
+title: Local Account Added Via Net Command
+id: c4e0f9aa-0000-4000-8000-000000000003
+description: Creating a local user with net.exe, excluding the management agent
+tags:
+  - attack.persistence
+  - attack.t1136.001
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+      - '\net.exe'
+      - '\net1.exe'
+    CommandLine|contains|all:
+      - ' user '
+      - ' /add'
+  filter_mgmt:
+    ParentImage|endswith: '\ccmexec.exe'
+  condition: selection and not filter_mgmt
+level: medium

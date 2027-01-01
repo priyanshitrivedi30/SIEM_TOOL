@@ -1,0 +1,21 @@
+title: Certutil Download Activity
+id: 19d5d6a2-0000-4000-8000-000000000001
+status: stable
+description: Certutil used to download a remote file (living-off-the-land download)
+tags:
+  - attack.command_and_control
+  - attack.t1105
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection_img:
+    Image|endswith: '\certutil.exe'
+  selection_cli:
+    CommandLine|contains:
+      - 'urlcache'
+      - 'verifyctl'
+  condition: all of selection_*
+falsepositives:
+  - Administrators fetching certificates or CRLs
+level: high

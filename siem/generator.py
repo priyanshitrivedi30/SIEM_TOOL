@@ -7,6 +7,12 @@ Scenario A (Linux / network) — 203.0.113.45
 Scenario B (Web) — 198.51.100.23
     Nikto content enumeration -> sqlmap SQL injection -> path traversal ->
     XSS probe -> web shell command execution
+Scenario D (workstation 10.0.5.77) — Zeek/Suricata/Kerberos
+    Cobalt Strike beacon every ~60 s to 203.0.113.99 -> Kerberoasting on DC02 ->
+    DNS tunneling (60 long encoded labels) -> scheduled-task persistence
+    (benign look-alikes — NTP polling, CDN names, info-level IDS alerts, a legacy
+    RC4 app — are included to prove the rules do not fire on them)
+
 Scenario C (Windows AD) — 10.0.5.66
     password spray against DC01 -> account lockouts -> valid login as 'jdoe' ->
     discovery -> encoded PowerShell -> download cradle -> LSASS dump ->
@@ -240,6 +246,93 @@ def gen_windows(rng):
     return out
 
 
+# ----------------------------------------- scenario D: network + kerberos ---
+def _zeek_conn(ts, src, dst, dport, orig=400, resp=800, state="SF"):
+    return json.dumps({"ts": round(ts.timestamp(), 6), "uid": "C" + format(abs(hash((str(ts), src, dst))) % 10**9, "09d"),
+                       "id.orig_h": src, "id.orig_p": 40000 + int(ts.timestamp()) % 20000, "id.resp_h": dst,
+                       "id.resp_p": dport, "proto": "tcp", "conn_state": state, "orig_bytes": orig,
+                       "resp_bytes": resp, "service": "ssl" if dport == 443 else "-"})
+
+
+def _zeek_dns(ts, src, query, qtype="A"):
+    return json.dumps({"ts": round(ts.timestamp(), 6), "uid": "D" + format(abs(hash((str(ts), query))) % 10**9, "09d"),
+                       "id.orig_h": src, "id.orig_p": 53000, "id.resp_h": "10.0.1.2", "id.resp_p": 53, "proto": "udp",
+                       "query": query, "qtype_name": qtype, "rcode_name": "NOERROR"})
+
+
+def _suricata(ts, kind, src, dst, dport, **extra):
+    return json.dumps({"timestamp": ts.strftime("%Y-%m-%dT%H:%M:%S.%f+0000"), "flow_id": 1000 + int(ts.timestamp()) % 9999,
+                       "event_type": kind, "src_ip": src, "src_port": 45000, "dest_ip": dst, "dest_port": dport,
+                       "proto": "TCP", **extra})
+
+
+def gen_network(rng):
+    """Zeek conn/dns + Suricata EVE for scenario D, with benign look-alikes
+    (periodic NTP, long CDN names, low-severity IDS alerts) that must NOT alert."""
+    conn, dns, eve = [], [], []
+    ext = [34, 52, 13, 104, 142, 151, 185, 93, 45, 66]
+    hosts = [f"10.0.5.{i}" for i in range(10, 61)]
+    for _ in range(260):
+        ts = _rand_ts(rng)
+        conn.append((ts, _zeek_conn(ts, rng.choice(hosts), f"{rng.choice(ext)}.{rng.randint(0, 255)}.{rng.randint(0, 255)}.{rng.randint(1, 254)}",
+                                    rng.choice([443, 443, 80]), rng.randint(200, 3000), rng.randint(500, 90000))))
+    t = START                                               # benign periodic traffic: NTP every 64s
+    while t < END:
+        conn.append((t, _zeek_conn(t, "10.0.1.5", "129.6.15.28", 123, 76, 76)))
+        t += timedelta(seconds=64)
+    for _ in range(320):
+        ts = _rand_ts(rng)
+        q = rng.choice(["www.google.com", "mail.corp.local", "update.microsoft.com", "login.salesforce.com", "slack.com",
+                        "api.github.com", "cdn.jsdelivr.net", f"d{rng.randint(10**11, 10**12 - 1)}.cloudfront.net",
+                        f"{rng.getrandbits(100):025x}.dkim.corp-mail.example"])      # up to ~45 chars, benign
+        dns.append((ts, _zeek_dns(ts, rng.choice(hosts), q)))
+    for _ in range(8):
+        ts = _rand_ts(rng)
+        eve.append((ts, _suricata(ts, "alert", rng.choice(hosts), "93.184.216.34", 80,
+                                  alert={"signature": "ET INFO Observed Dropbox Domain", "category": "Misc activity", "severity": 3})))
+
+    atk, c2 = "10.0.5.77", "203.0.113.99"
+    t = DAY.replace(hour=13, minute=0, second=14)               # beacon: every ~60 s with small jitter, 35 min
+    for _ in range(35):
+        conn.append((t, _zeek_conn(t, atk, c2, 443, 310, 190)))
+        t += timedelta(seconds=60 + rng.uniform(-2.5, 2.5))
+    t = DAY.replace(hour=13, minute=9, second=30)
+    eve.append((t, _suricata(t, "alert", atk, c2, 443,
+                             alert={"signature": "ET MALWARE Cobalt Strike Beacon Observed", "category": "A Network Trojan was detected", "severity": 1})))
+    t = DAY.replace(hour=13, minute=20, second=3)               # DNS tunnel: 60 long encoded labels in ~4 minutes
+    for _ in range(60):
+        dns.append((t, _zeek_dns(t, atk, f"{rng.getrandbits(160):040x}.t.evil-dns.example", "TXT")))
+        t += timedelta(seconds=rng.uniform(2, 6))
+    return conn, dns, eve
+
+
+def gen_kerberos(rng):
+    out = []
+    dc = "DC02"
+    for _ in range(40):                                         # benign AES tickets
+        ts = _rand_ts(rng)
+        u = rng.choice(AD_USERS[:12])
+        out.append((ts, _win(ts, 4769, dc, TargetUserName=f"{u}@CORP.LOCAL", ServiceName=rng.choice(["FS01$", "WS-017$", "krbtgt", "HTTP/intranet"]),
+                             TicketEncryptionType="0x12", IpAddress=f"::ffff:10.0.5.{rng.randint(10, 60)}", Message="A Kerberos service ticket was requested.")))
+    for i in range(3):                                          # one benign RC4 request from a legacy app
+        ts = _rand_ts(rng)
+        out.append((ts, _win(ts, 4769, dc, TargetUserName="oldapp@CORP.LOCAL", ServiceName="MSSQLSvc/legacy:1433",
+                             TicketEncryptionType="0x17", IpAddress="::ffff:10.0.5.31", Message="A Kerberos service ticket was requested.")))
+    for task, cmd in [("\\Microsoft\\Windows\\UpdateOrchestrator\\Schedule Scan", r"C:\Windows\System32\usoclient.exe StartScan"),
+                      ("\\BackupNightly", r"C:\Program Files\Backup\backup.exe --nightly")]:
+        ts = _rand_ts(rng)
+        out.append((ts, _win(ts, 4698, "WS-017", SubjectUserName="SYSTEM", TaskName=task, Command=cmd, Message="A scheduled task was created.")))
+    t = DAY.replace(hour=13, minute=12, second=5)               # Kerberoasting
+    for svc in ["MSSQLSvc/sql01:1433", "HTTP/sharepoint", "CIFS/backup01", "svc_backup", "svc_iis", "MSSQLSvc/sql02:1433", "svc_ldap"]:
+        out.append((t, _win(t, 4769, dc, TargetUserName="asmith@CORP.LOCAL", ServiceName=svc, TicketEncryptionType="0x17",
+                            IpAddress="::ffff:10.0.5.77", Message="A Kerberos service ticket was requested.")))
+        t += timedelta(seconds=rng.randint(3, 9))
+    t = DAY.replace(hour=13, minute=28, second=40)              # persistence
+    out.append((t, _win(t, 4698, "WS-042", SubjectUserName="asmith", TaskName="\\Updater",
+                        Command=r"C:\Users\Public\upd.exe -s", Message="A scheduled task was created.")))
+    return out
+
+
 def generate(out_dir: str | Path = "sample_logs", seed: int = 1337) -> dict:
     rng = random.Random(seed)
     out_dir = Path(out_dir)
@@ -249,6 +342,15 @@ def generate(out_dir: str | Path = "sample_logs", seed: int = 1337) -> dict:
     counts = {}
     for name, fn in files.items():
         lines = [l for _, l in sorted(fn(rng), key=lambda x: x[0])]
-        (out_dir / name).write_text("\n".join(lines) + "\n")
+        (out_dir / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        counts[name] = len(lines)
+    # scenario D uses its own RNG so the original scenarios stay byte-for-byte reproducible
+    rng2 = random.Random(seed + 1)
+    conn, dns, eve = gen_network(rng2)
+    extra = {"zeek01_conn.log": conn, "zeek01_dns.log": dns, "ids01_eve.json": eve,
+             "windows_dc02.jsonl": gen_kerberos(rng2)}
+    for name, rows in extra.items():
+        lines = [l for _, l in sorted(rows, key=lambda x: x[0])]
+        (out_dir / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
         counts[name] = len(lines)
     return counts

@@ -28,8 +28,14 @@ class Enricher:
                 if l.strip() and not l.startswith("#")
             ]
 
-    @staticmethod
-    def ip_scope(ip: str | None) -> str | None:
+    # Only genuinely internal space counts as "internal". Python's ``is_private`` is too broad: it also
+    # covers the RFC 5737 documentation ranges, which labs (and this project's sample data) use as
+    # stand-ins for public internet addresses.
+    INTERNAL_NETS = [ipaddress.ip_network(n) for n in (
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10")]
+
+    @classmethod
+    def ip_scope(cls, ip: str | None) -> str | None:
         if not ip:
             return None
         try:
@@ -38,12 +44,13 @@ class Enricher:
             return None
         if addr.is_loopback:
             return "loopback"
-        if addr.is_private:
+        if any(addr in net for net in cls.INTERNAL_NETS):
             return "internal"
         return "external"
 
     def enrich(self, ev: dict) -> dict:
         ev["src_scope"] = self.ip_scope(ev.get("src_ip"))
+        ev["dst_scope"] = self.ip_scope(ev.get("dst_ip"))
         ev["ti_match"] = False
         for field in ("src_ip", "dst_ip"):
             ip = ev.get(field)

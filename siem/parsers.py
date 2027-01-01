@@ -126,6 +126,8 @@ WIN_EVENT_MAP = {
     4728: ("group_member_added", "success"),
     4732: ("group_member_added", "success"),
     4740: ("account_locked", "failure"),
+    4698: ("scheduled_task_created", "success"),
+    4769: ("kerberos_service_ticket", "success"),
     1102: ("log_cleared", "success"),
     7045: ("service_installed", "success"),
 }
@@ -136,6 +138,8 @@ def parse_windows(obj: dict, raw: str) -> dict | None:
     etype, outcome = WIN_EVENT_MAP.get(eid, ("windows_event", "unknown"))
     ts = datetime.fromisoformat(obj["TimeCreated"].replace("Z", "+00:00")).astimezone(timezone.utc)
     ip = obj.get("IpAddress")
+    if isinstance(ip, str) and ip.lower().startswith("::ffff:"):
+        ip = ip[7:]                      # IPv4-mapped IPv6 as logged by Kerberos events
     ev = {
         "timestamp": ts,
         "source": "windows",
@@ -159,6 +163,14 @@ def parse_windows(obj: dict, raw: str) -> dict | None:
         ev["group"] = obj.get("GroupName")
     if eid == 1102:
         ev["user"] = obj.get("SubjectUserName")
+    if eid == 4769:
+        ev["user"] = (obj.get("TargetUserName") or "").split("@")[0].lower() or None   # asmith@CORP.LOCAL -> asmith
+        ev["service_name"] = obj.get("ServiceName")
+        ev["ticket_encryption"] = str(obj.get("TicketEncryptionType", "")).lower()
+    if eid == 4698:
+        ev["user"] = obj.get("SubjectUserName")
+        ev["task_name"] = obj.get("TaskName")
+        ev["command_line"] = obj.get("Command", "")
     ev["message"] = obj.get("Message") or f"Windows EventID {eid} ({etype})"
     return ev
 
@@ -194,6 +206,62 @@ def parse_firewall(line: str) -> dict | None:
     }
 
 
+# ------------------------------------------------------- suricata (eve) ----
+def parse_suricata(obj: dict, raw: str, host: str | None = None) -> dict | None:
+    """Suricata EVE JSON: alert, dns (queries) and flow records."""
+    try:
+        ts = datetime.strptime(obj["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z").astimezone(timezone.utc)
+    except (KeyError, ValueError):
+        return None
+    kind = obj.get("event_type")
+    ev = {
+        "timestamp": ts, "source": "suricata", "host": host or obj.get("host"),
+        "src_ip": obj.get("src_ip"), "src_port": obj.get("src_port"),
+        "dst_ip": obj.get("dest_ip"), "dst_port": obj.get("dest_port"),
+        "protocol": obj.get("proto"), "raw": raw, "outcome": "unknown",
+    }
+    if kind == "alert":
+        a = obj.get("alert", {})
+        ev.update(event_type="ids_alert", signature=a.get("signature"), ids_category=a.get("category"),
+                  ids_severity=a.get("severity"), message=a.get("signature") or "Suricata alert")
+    elif kind == "dns" and obj.get("dns", {}).get("type") == "query":
+        q = obj["dns"].get("rrname", "")
+        ev.update(event_type="dns_query", query=q, query_length=len(q), message=f"DNS query {q}")
+    elif kind == "flow":
+        f = obj.get("flow", {})
+        ev.update(event_type="net_flow", orig_bytes=f.get("bytes_toserver"), resp_bytes=f.get("bytes_toclient"),
+                  message=f'flow {ev["src_ip"]} -> {ev["dst_ip"]}:{ev["dst_port"]}')
+    else:
+        return None
+    return ev
+
+
+# ------------------------------------------------------------ zeek (json) --
+def parse_zeek(obj: dict, raw: str, host: str | None = None) -> dict | None:
+    """Zeek logs written as JSON (``redef LogAscii::use_json = T``): conn.log and dns.log."""
+    try:
+        ts = datetime.fromtimestamp(float(obj["ts"]), tz=timezone.utc)
+    except (KeyError, TypeError, ValueError):
+        return None
+    ev = {
+        "timestamp": ts, "source": "zeek", "host": host,
+        "src_ip": obj.get("id.orig_h"), "src_port": obj.get("id.orig_p"),
+        "dst_ip": obj.get("id.resp_h"), "dst_port": obj.get("id.resp_p"),
+        "protocol": obj.get("proto"), "raw": raw, "outcome": "unknown",
+    }
+    if "query" in obj:
+        q = obj["query"] or ""
+        ev.update(event_type="dns_query", query=q, query_length=len(q),
+                  message=f"DNS query {q} ({obj.get('qtype_name', '?')})")
+    elif "conn_state" in obj:
+        ev.update(event_type="net_flow", orig_bytes=obj.get("orig_bytes"), resp_bytes=obj.get("resp_bytes"),
+                  conn_state=obj.get("conn_state"), service=obj.get("service"),
+                  message=f'conn {ev["src_ip"]} -> {ev["dst_ip"]}:{ev["dst_port"]} {obj.get("conn_state")}')
+    else:
+        return None
+    return ev
+
+
 # ------------------------------------------------------------ dispatcher ----
 def parse_line(line: str, host_hint: str | None = None, year: int = DEFAULT_YEAR) -> dict | None:
     """Auto-detect the log format of a single line and normalize it."""
@@ -205,8 +273,14 @@ def parse_line(line: str, host_hint: str | None = None, year: int = DEFAULT_YEAR
             obj = json.loads(line)
         except json.JSONDecodeError:
             return None
+        if not isinstance(obj, dict):
+            return None
         if "EventID" in obj:
             return parse_windows(obj, line)
+        if "timestamp" in obj and "event_type" in obj and ("flow_id" in obj or "src_ip" in obj):
+            return parse_suricata(obj, line, host_hint)
+        if "ts" in obj and "id.orig_h" in obj:
+            return parse_zeek(obj, line, host_hint)
         return None
     for parser in (lambda l: parse_apache(l, host_hint), parse_firewall, lambda l: parse_syslog(l, year)):
         ev = parser(line)

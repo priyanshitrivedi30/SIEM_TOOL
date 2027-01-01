@@ -55,8 +55,9 @@ def _default(o):
 class Store:
     def __init__(self, path: str | Path = "siem.db"):
         self.path = str(path)
-        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.db = sqlite3.connect(self.path, check_same_thread=False, timeout=15)
         self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL")      # lets the dashboard read while a listener writes
         self.db.executescript(SCHEMA)
 
     def reset(self):

@@ -54,6 +54,8 @@ button{background:var(--accent);color:#06211c;border-color:var(--accent);font-we
 input:focus,select:focus,textarea:focus{outline:1px solid var(--accent)}
 pre{font-family:var(--mono);font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;white-space:pre-wrap;word-break:break-all;margin:0}
 .chips a{margin-right:6px}
+.refresh{position:absolute;bottom:46px;left:24px;font-size:12px;color:var(--muted);cursor:pointer;display:flex;gap:6px;align-items:center}
+.refresh input{padding:0}
 @media (max-width:900px){body{flex-direction:column;background:var(--bg)} nav{width:auto;height:auto;position:static} nav .foot{display:none} main{padding:16px}}
 </style>
 {% block head %}{% endblock %}
@@ -67,8 +69,22 @@ pre{font-family:var(--mono);font-size:12px;background:var(--bg);border:1px solid
   <a class="item {{ 'active' if ep=='incidents' }}" href="{{ url_for('incidents') }}">Incidents</a>
   <a class="item {{ 'active' if ep=='hunt' }}" href="{{ url_for('hunt') }}">Threat Hunt</a>
   <a class="item {{ 'active' if ep=='rules_page' }}" href="{{ url_for('rules_page') }}">Rules &amp; ATT&amp;CK</a>
-  <div class="foot">v1.0 · SOC lab SIEM</div>
+  <label class="refresh"><input type="checkbox" id="autorefresh"> Auto-refresh · 15s</label>
+  <div class="foot">v1.1 · SOC lab SIEM</div>
 </nav>
 <main>{% block body %}{% endblock %}</main>
+<script>
+(function(){
+  var box = document.getElementById('autorefresh'), KEY = 'siem.autorefresh';
+  try { box.checked = localStorage.getItem(KEY) === '1'; } catch (e) {}
+  box.addEventListener('change', function(){ try { localStorage.setItem(KEY, box.checked ? '1' : '0'); } catch (e) {} });
+  setInterval(function(){
+    if (!box.checked) return;
+    var a = document.activeElement, typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a !== box;
+    var draft = Array.prototype.some.call(document.querySelectorAll('textarea'), function(t){ return t.value; });
+    if (!typing && !draft) location.reload();
+  }, 15000);
+})();
+</script>
 </body>
 </html>

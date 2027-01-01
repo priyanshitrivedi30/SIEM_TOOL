@@ -85,3 +85,23 @@ def correlate(alerts: list[dict], gap: timedelta = timedelta(hours=2)) -> list[d
         })
     incidents.sort(key=lambda i: (-i["risk_score"], i["first_seen"]))
     return incidents
+
+
+def entity_risk(alerts: list[dict], top: int = 8) -> list[dict]:
+    """Risk leaderboard: sum of risk scores of still-open alerts per entity (IP, host or account).
+    Alerts whose user list is long (sprays, brute force) are not attributed to every user."""
+    scores: dict[tuple[str, str], dict] = {}
+    for a in alerts:
+        if a.get("status") in ("resolved", "false_positive"):
+            continue
+        for kind in ("src_ip", "host", "user"):
+            vals = a.get("entities", {}).get(kind, [])
+            if kind == "user" and len(vals) > 2:
+                continue
+            for v in vals:
+                e = scores.setdefault((kind, v), {"kind": kind, "name": v, "score": 0, "alerts": 0, "worst": "low"})
+                e["score"] += a["risk_score"]
+                e["alerts"] += 1
+                if SEV_RANK[a["severity"]] > SEV_RANK[e["worst"]]:
+                    e["worst"] = a["severity"]
+    return sorted(scores.values(), key=lambda e: (-e["score"], e["name"]))[:top]

@@ -1,0 +1,25 @@
+# docker compose up -d                          -> dashboard on :5000, collector on udp/5514 + tcp/5515
+# docker compose --profile demo run --rm seed   -> load the sample attack dataset
+services:
+  dashboard:
+    build: .
+    ports: ["5000:5000"]
+    volumes: ["siemdata:/data"]
+    restart: unless-stopped
+
+  collector:
+    build: .
+    command: ["python", "-m", "siem", "--db", "/data/siem.db", "listen", "--host", "0.0.0.0",
+              "--port", "5514", "--tcp-port", "5515", "--blocklist", "/data/blocklist.txt"]
+    ports: ["5514:5514/udp", "5515:5515"]
+    volumes: ["siemdata:/data"]
+    restart: unless-stopped
+
+  seed:
+    build: .
+    profiles: ["demo"]
+    command: ["python", "-m", "siem", "--db", "/data/siem.db", "ingest", "sample_logs", "--reset", "--year", "2026", "-q"]
+    volumes: ["siemdata:/data"]
+
+volumes:
+  siemdata:

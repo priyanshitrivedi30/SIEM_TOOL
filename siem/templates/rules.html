@@ -26,6 +26,7 @@
     <td>{{ r.title }}<div class="muted" style="font-size:12px">{{ r.description }}</div></td>
     <td class="mono muted" style="font-size:11.5px">
       {% if r.type=='threshold' %}≥{{ r.count }} {{ 'distinct '~r.distinct if r.distinct else 'events' }} / {{ r.window }}s by {{ r.group_by|join(',') }}
+      {% elif r.type=='periodic' %}≥{{ r.count }} events / {{ r.window }}s, regular (jitter ≤ {{ r.jitter }}) by {{ r.group_by|join(',') }}
       {% elif r.type=='sequence' %}{% for s in r.steps %}{{ s.match.event_type }}{% if s.count %}×{{ s.count }}{% endif %}{{ ' → ' if not loop.last }}{% endfor %} in {{ r.window }}s
       {% else %}per event{% if r.group_by %}, dedup by {{ r.group_by|join(',') }}{% endif %}{% endif %}</td>
     <td>{% for m in r.mitre %}<span class="tag">{{ m.technique }}</span>{% endfor %}</td>

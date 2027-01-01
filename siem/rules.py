@@ -6,6 +6,8 @@ Three rule types are supported:
 * ``threshold`` – fire when ``count`` matching events (or ``count`` *distinct*
                   values of a field) occur within ``window`` seconds, grouped
                   by the ``group_by`` fields
+* ``periodic``  – fire when ``count`` matching events in ``window`` seconds arrive at
+                  near-regular intervals (low jitter) – a C2 beaconing heuristic
 * ``sequence``  – fire when an ordered list of steps happens within ``window``
                   seconds for the same ``group_by`` key (e.g. many failed logins
                   followed by a successful one)
@@ -23,6 +25,7 @@ Match conditions use Sigma-style field modifiers::
 from __future__ import annotations
 
 import re
+import statistics
 import uuid
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -86,6 +89,12 @@ def condition_matches(event: dict, cond: dict | None) -> bool:
         if key == "any_of":
             if not any(condition_matches(event, sub) for sub in expected):
                 return False
+        elif key == "all_of":
+            if not all(condition_matches(event, sub) for sub in expected):
+                return False
+        elif key == "none_of":
+            if any(condition_matches(event, sub) for sub in expected):
+                return False
         elif not field_matches(event, key, expected):
             return False
     return True
@@ -105,6 +114,8 @@ class Rule:
     count: int = 1
     distinct: str | None = None
     steps: list = field(default_factory=list)
+    jitter: float = 0.25            # periodic rules: max (std-dev / mean) of the gaps
+    min_interval: float = 5.0       # periodic rules: ignore bursts faster than this (seconds)
     suppress: int = 0               # seconds to suppress repeat alerts per group
     mitre: list = field(default_factory=list)
     response: list = field(default_factory=list)
@@ -118,7 +129,7 @@ class Rule:
         rule.severity = rule.severity.lower()
         if rule.severity not in SEVERITY_SCORE:
             raise ValueError(f"{rule.id}: invalid severity {rule.severity}")
-        if rule.type not in ("single", "threshold", "sequence"):
+        if rule.type not in ("single", "threshold", "sequence", "periodic"):
             raise ValueError(f"{rule.id}: invalid type {rule.type}")
         if rule.type == "sequence" and not rule.steps:
             raise ValueError(f"{rule.id}: sequence rule needs steps")
@@ -236,6 +247,30 @@ class DetectionEngine:
         else:
             n = len(win)
         if n >= rule.count and not self._suppressed(rule, key, ts):
+            events = list(win)
+            win.clear()
+            return self._fire(rule, key, events)
+        return None
+
+    # periodic ----------------------------------------------------------
+    def _eval_periodic(self, rule: Rule, ev: dict):
+        if not condition_matches(ev, rule.match):
+            return None
+        key = self._group_key(rule, ev) if rule.group_by else ("*",)
+        if key is None:
+            return None
+        ts = ev["timestamp"]
+        win = self._windows[(rule.id, key)]
+        win.append(ev)
+        cutoff = ts - timedelta(seconds=rule.window)
+        while win and win[0]["timestamp"] < cutoff:
+            win.popleft()
+        if len(win) < rule.count or self._suppressed(rule, key, ts):
+            return None
+        times = [e["timestamp"].timestamp() for e in win]
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        mean = statistics.fmean(gaps)
+        if mean >= rule.min_interval and statistics.pstdev(gaps) / mean <= rule.jitter:
             events = list(win)
             win.clear()
             return self._fire(rule, key, events)

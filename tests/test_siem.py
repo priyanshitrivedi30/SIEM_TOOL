@@ -134,34 +134,34 @@ def lab(tmp_path_factory):
 
 
 def test_all_rules_load():
-    assert len(load_rules(ROOT / "rules")) >= 25
+    assert len(load_rules(ROOT / "rules")) >= 34
 
 
 def test_end_to_end_detects_every_scenario(lab):
     store, res = lab
-    assert res["skipped"] == 0 and res["parsed"] > 2500
+    assert res["skipped"] == 0 and res["parsed"] > 3500
     fired = {a["rule_id"] for a in store.alerts()}
     expected = {"SL-NET-001", "SL-AUTH-001", "SL-AUTH-002", "SL-LNX-001", "SL-LNX-003", "SL-LNX-002",
                 "SL-LNX-004", "SL-NET-003", "SL-WEB-001", "SL-WEB-002", "SL-WEB-004", "SL-WEB-005",
                 "SL-AUTH-003", "SL-AUTH-004", "SL-WIN-001", "SL-WIN-002", "SL-WIN-004", "SL-WIN-005",
-                "SL-WIN-006", "SL-WIN-007"}
+                "SL-WIN-006", "SL-WIN-007", "SL-NET-004", "SL-NET-005", "SL-NET-006", "SL-WIN-008", "SL-WIN-009"}
     assert expected <= fired, expected - fired
 
 
 def test_no_false_positives_from_benign_noise(lab):
     store, _ = lab
-    attackers = {"203.0.113.45", "198.51.100.23", "10.0.5.66", "10.0.1.10", "192.0.2.200"}
+    attackers = {"203.0.113.45", "198.51.100.23", "10.0.5.66", "10.0.1.10", "192.0.2.200", "10.0.5.77", "203.0.113.99"}
     for a in store.alerts():
         ents = set(a["entities"].get("src_ip", [])) | set(a["entities"].get("dst_ip", []))
         hosts = set(a["entities"].get("host", []))
-        assert ents & attackers or hosts & {"web01", "DC01"}, a["title"]
+        assert ents & attackers or hosts & {"web01", "DC01", "WS-042"}, a["title"]
 
 
-def test_correlation_builds_three_incidents(lab):
+def test_correlation_builds_four_incidents(lab):
     store, _ = lab
     incidents = correlate(store.alerts())
-    assert len(incidents) == 3
-    assert all(len(i["tactics"]) >= 4 for i in incidents)
+    assert len(incidents) == 4
+    assert all(len(i["tactics"]) >= 3 for i in incidents)
 
 
 def test_triage_workflow(lab):

@@ -40,3 +40,58 @@
   suppress: 3600
   mitre:
     - {tactic: Command and Control, technique: T1571, name: Non-Standard Port}
+
+- id: SL-NET-004
+  title: DNS tunneling suspected
+  severity: high
+  type: threshold
+  description: One host sent many distinct, unusually long DNS queries — data encoded into subdomains (exfiltration or C2 over DNS).
+  match: {event_type: dns_query, query_length|gte: 40}
+  group_by: [src_ip]
+  distinct: query
+  count: 15
+  window: 300
+  suppress: 1800
+  mitre:
+    - {tactic: Command and Control, technique: T1071.004, name: "Application Layer Protocol: DNS"}
+  response:
+    - Identify the process generating the queries on the source host
+    - Sinkhole or block the parent domain at the resolver
+    - Estimate the volume of data encoded in the queries
+  false_positives:
+    - Some CDNs, antivirus cloud lookups and DKIM/SPF checks use long names (check the parent domain)
+
+- id: SL-NET-005
+  title: Possible C2 beaconing
+  severity: high
+  type: periodic
+  description: A host connected to the same external destination at near-regular intervals — typical of malware check-ins.
+  match:
+    event_type: net_flow
+    dst_scope: external
+    dst_port|not: [123, 53]
+  group_by: [src_ip, dst_ip]
+  count: 8
+  window: 900
+  jitter: 0.25
+  min_interval: 10
+  suppress: 3600
+  mitre:
+    - {tactic: Command and Control, technique: T1071.001, name: "Application Layer Protocol: Web Protocols"}
+  response:
+    - Pull the process that owns the connection on the source host
+    - Check the destination against threat intel and block it at the proxy / firewall
+  false_positives:
+    - Legitimate polling (software updaters, monitoring agents, NTP) — tune with dst_port or destination exclusions
+
+- id: SL-NET-006
+  title: IDS high-severity signature
+  severity: high
+  type: single
+  description: Suricata raised a severity 1 or 2 signature.
+  match: {event_type: ids_alert, ids_severity|lte: 2}
+  group_by: [src_ip, signature]
+  suppress: 1800
+  mitre: []
+  response:
+    - Read the signature's reference, confirm the flow with the packet capture if available

@@ -95,3 +95,39 @@
   mitre:
     - {tactic: Discovery, technique: T1087, name: Account Discovery}
     - {tactic: Discovery, technique: T1082, name: System Information Discovery}
+
+- id: SL-WIN-008
+  title: Kerberoasting (RC4 service ticket requests)
+  severity: high
+  type: threshold
+  description: One client requested RC4-encrypted service tickets for many distinct service accounts — offline cracking of service account passwords.
+  match:
+    event_type: kerberos_service_ticket
+    ticket_encryption: "0x17"
+    service_name|re: '(?i)^(?!krbtgt)(?!.*\$$).+'
+  group_by: [src_ip]
+  distinct: service_name
+  count: 5
+  window: 300
+  suppress: 1800
+  mitre:
+    - {tactic: Credential Access, technique: T1558.003, name: Kerberoasting}
+  response:
+    - Rotate passwords of the targeted service accounts (use 25+ character random passwords / gMSA)
+    - Enforce AES-only Kerberos encryption for service accounts
+  false_positives:
+    - Legacy applications that only support RC4
+
+- id: SL-WIN-009
+  title: Suspicious scheduled task created
+  severity: high
+  type: single
+  description: A scheduled task was created that runs a binary from a user-writable path or launches a shell.
+  match:
+    event_type: scheduled_task_created
+    command_line|re: '(?i)(\\users\\public\\|\\temp\\|\\appdata\\|\\programdata\\|powershell|cmd(\.exe)?\s+/c|wscript|mshta)'
+  mitre:
+    - {tactic: Persistence, technique: T1053.005, name: "Scheduled Task/Job: Scheduled Task"}
+  response:
+    - Export and review the task XML, then delete it
+    - Hash the referenced binary and look for it on other hosts

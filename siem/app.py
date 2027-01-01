@@ -6,7 +6,7 @@ from datetime import datetime
 
 from flask import Flask, abort, jsonify, redirect, render_template, request, url_for
 
-from .correlate import TACTIC_ORDER, correlate
+from .correlate import TACTIC_ORDER, correlate, entity_risk
 from .rules import load_rules
 from .storage import STATUSES, Store
 
@@ -41,7 +41,7 @@ def create_app(db_path: str = "siem.db", rules_dir: str = "rules") -> Flask:
         incidents = correlate(all_alerts)
         return render_template("dashboard.html", stats=stats, alerts=alerts, timeline=store.timeline(10),
                                tactic_hits=[(t, tactic_hits[t]) for t in TACTIC_ORDER if tactic_hits[t]],
-                               incidents=incidents[:5])
+                               incidents=incidents[:5], risky=entity_risk(all_alerts))
 
     @app.route("/alerts")
     def alerts():
@@ -105,6 +105,10 @@ def create_app(db_path: str = "siem.db", rules_dir: str = "rules") -> Flask:
         except ValueError:
             return jsonify(error=f"status must be one of {STATUSES}"), 400
         return (jsonify(store.alert(alert_id)), 200) if ok else (jsonify(error="not found"), 404)
+
+    @app.route("/api/risk")
+    def api_risk():
+        return jsonify(entity_risk(store.alerts(limit=10000), top=int(request.args.get("top", 20))))
 
     @app.route("/api/incidents")
     def api_incidents():

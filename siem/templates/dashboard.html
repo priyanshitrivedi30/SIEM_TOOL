@@ -38,8 +38,12 @@
         <span class="mono" style="width:20px;text-align:right">{{ n }}</span></div>
     {% endfor %}
   </div>
-  <div class="card"><h2>Top alerting source IPs</h2>
-    <table>{% for r in stats.top_alerting_ips %}<tr><td class="mono"><a href="{{ url_for('hunt', q='src_ip='~r.ip) }}">{{ r.ip }}</a></td><td class="mono" style="text-align:right">{{ r.n }}</td></tr>{% endfor %}</table>
+  <div class="card"><h2>Risk leaderboard <span class="muted" style="font-weight:400">· open alerts</span></h2>
+    <table>{% for r in risky %}<tr>
+      <td><span class="sev {{ r.worst }}" style="font-size:10px">{{ r.kind.replace('_',' ') }}</span></td>
+      <td class="mono"><a href="{{ url_for('hunt', q=r.kind~'='~r.name) }}">{{ r.name }}</a></td>
+      <td class="mono muted" style="text-align:right">{{ r.alerts }} alerts</td>
+      <td class="mono" style="text-align:right;color:var(--{{ r.worst }})">{{ r.score }}</td></tr>{% endfor %}</table>
   </div>
   <div class="card"><h2>Most targeted accounts <span class="muted" style="font-weight:400">· failed logins</span></h2>
     <table>{% for r in stats.top_failed_users %}<tr><td class="mono"><a href="{{ url_for('hunt', q='user='~r.user~' event_type=auth_failure') }}">{{ r.user }}</a></td><td class="mono" style="text-align:right">{{ r.n }}</td></tr>{% endfor %}</table>
